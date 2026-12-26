@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Almahs Design</title>
+<meta name="claude:search" content="Almahs Design: a generative type toy where typed words grow poppies from every letter. Type, cut with Space, wither with Backspace, choose a colour palette and save a PNG.">
+<meta name="description" content="Type, and poppies grow from your letters. Space cuts the stems, backspace withers them.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#1C1C1B"><link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&family=DM+Mono:wght@400;500&family=Playfair+Display:wght@600&display=swap">
+<style>
+:root{--bg:#1C1C1B;--fg:#F4EFE6;--line:#ffffff38}
+html,body{margin:0;height:100%;background:var(--bg)}
+#app{position:fixed;left:0;right:0;top:var(--top,0);height:var(--h,100%);overflow:hidden;background:var(--bg);color:var(--fg);font:13px 'DM Mono',ui-monospace,monospace;cursor:text;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+input{position:absolute;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;caret-color:transparent;pointer-events:none}
+#mark{position:absolute;top:calc(22px + env(safe-area-inset-top));left:26px;font-size:15px;letter-spacing:.04em;pointer-events:none}
+h1{position:absolute;top:calc(16px + env(safe-area-inset-top));left:0;right:0;margin:0;text-align:center;font:700 34px/1.5 'Aref Ruqaa',serif;pointer-events:none}
+#bar{position:absolute;left:26px;right:20px;bottom:calc(46px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;letter-spacing:.06em}
+#hints{display:flex;gap:31px;opacity:.85;flex-wrap:wrap}
+#ctl{display:flex;gap:10px;align-items:center}
+#sw{display:flex;gap:6px;padding:4px 6px;border:1px solid var(--line);border-radius:99px}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:99px;padding:9px 15px;cursor:pointer}
+button:hover{border-color:var(--fg)}
+#sw button{width:24px;height:24px;padding:0;border:0;position:relative;box-shadow:0 0 0 1.5px var(--ring,transparent);transition:transform .15s}
+#sw button:after{content:"";position:absolute;inset:27%;border-radius:50%;background:var(--dot)}
+#sw button:hover{transform:scale(1.15)}
+@media(max-width:600px){#mark{left:16px;font-size:13px}h1{top:calc(48px + env(safe-area-inset-top));font-size:28px}#bar{left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));font-size:11px;gap:12px}#hints{gap:12px}#ctl{width:100%;justify-content:space-between}#sw{gap:4px}#sw button{width:clamp(13px,calc((100vw - 183px)/10),22px);height:auto;aspect-ratio:1}button{padding:7px 11px}}
+@media(max-height:460px){#hints{display:none}#bar{bottom:10px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div id="app"><canvas></canvas>
+<input aria-label="Type to grow a garden" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+<div id="mark">Almahs Design</div><h1 lang="ar" dir="rtl">زخرفة كلمات</h1>
+<div id="bar"><div id="hints"></div><div id="ctl"><div id="sw"></div><button id="png">PNG</button></div></div></div>
+<script>
+const $=s=>document.querySelector(s),app=$('#app'),cv=$('canvas'),inp=$('input'),g=cv.getContext('2d');
+const PAL='Ember 1C1C1B D9603A A8A08A FFD0B8 F4EFE6 0E0B0A|Night 0A1520 F2502E 6F8E9E FFC2AE FFFFFF 05080C|Soft 181F2C EB6F70 8AA6A3 FFD6D2 FFFFFF 0B0E15|Field 22301F E8643C B9C79A FFD8C2 F6F1E6 0F160E|Dusk 2A1E2E F07A5A B49AB8 FFD9CC FFF4EE 140D16|Clay 3A2A22 F28C5B C9B79C FFE0CC FFF6EC 1C130E|Linen F1EBE0 D9472B 5E6B4E FFD3C2 1E1B18 1E1B18|Butter F6E7B8 D8432C 4F6B3A FFCDB8 241D14 241D14|Blush F4D6D0 C83A30 6E7F5C FFE1DA 2A1A18 2A1A18|Mono 0B0B0C E9E4DA 6B6B6B 0B0B0C FFFFFF 0B0B0C'.split('|').map(s=>{const[n,...c]=s.split(' ');return[n,...c.map(x=>'#'+x)]});
+let P=PAL[0],W,H,D,S=0,L=[],plants=[],flies=[],ptr=null,key=0,cx=0,cy=0,now=0,id=0,lastTap={t:0},lastPlant=-9999;
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches,TAU=Math.PI*2,{sin,cos,min,max,exp,hypot}=Math;
+const rng=a=>()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296};
+const clamp=(v,a=0,b=1)=>max(a,min(b,v)),ease=v=>1-(1-clamp(v))**3;
+const spring=ms=>ms<=0?0:1-exp(-8*ms/1000)*cos(14*ms/1000);
+const font=s=>`600 ${s}px "Playfair Display","Aref Ruqaa",Georgia,serif`;
+let widths={};
+function wid(c){if(!(c in widths)){g.font=font(100);widths[c]=g.measureText(c).width/100*(c==' '?1.4:1)}return widths[c]}
+
+function vine(r,x,y,dir,len,cur,curl){const bend=r()*1.2-.6,amp=(.35+r()*.45)*cur,wv=1+r()*1.6,ph=r()*TAU,p=[[x,y]];let a=dir;
+for(let i=1;i<=40;i++){const u=i/40;a=dir+bend*u+amp*sin(u*Math.PI*wv+ph)*min(1,3*u);x+=cos(a)*len/40;y+=sin(a)*len/40;p.push([x,y])}
+if(curl){const s=r()<.5?-1:1,R=.05+r()*.05,ox=x-sin(a)*s*R,oy=y+cos(a)*s*R,a0=Math.atan2(y-oy,x-ox);for(let i=1;i<=14;i++){const u=i/14,q=a0+s*u*1.6*TAU,k=R*(1-u/2);p.push([ox+cos(q)*k,oy+sin(q)*k])}}return p}
+const angle=p=>{const a=p[p.length-2],b=p[p.length-1];return Math.atan2(b[1]-a[1],b[0]-a[0])};
+const poppy=(r,x,y,R,delay,layer)=>({k:'p',x,y,R,delay,layer,rot:r()-.5,a:r()*TAU,b:r()*TAU,id:++id});
+// Adds a stem (split into woven segments), its leaves and its tip to the list
+function stem(out,r,w,o,p){const dur=max(320,o.len*620),n=p.length-1,cuts=[0],m=1+(r()*3|0);for(let i=0;i<m;i++)cuts.push(.15+r()*.7);cuts.sort().push(1);
+let layer=o.layer??(r()*2|0);const layers=[];cuts.slice(0,-1).forEach((a,i)=>{const gap=i&&r()<.3?.02+r()*.03:0,l=(layer+i)%2;layers.push(l);out.push({k:'s',p,a:a+gap,b:cuts[i+1],layer:l,delay:o.delay,dur,w:o.branch?.014:.017,id:++id})});
+const at=u=>layers[max(0,cuts.findIndex(c=>c>=u)-1)],when=u=>o.delay+dur*(1-(1-u)**(1/3));
+for(let i=0,c=r()*2.8*w.leafy|0;i<c;i++){const u=.25+r()*.6,j=u*n|0,q=p[j],a=angle([q,p[j+1]])+(i%2?1:-1)*(.55+r()*.5);out.push({k:'l',x:q[0],y:q[1],a,len:(.14+r()*.2)*(o.branch?.8:1),delay:when(u),layer:at(u),id:++id})}
+if(!o.branch&&r()<.3){const u=.35+r()*.35,j=u*n|0,q=p[j],len=o.len*(.35+r()*.2);stem(out,r,w,{len,delay:when(u),branch:1,layer:at(u)},vine(r,q[0],q[1],angle([q,p[j+1]])+(r()<.5?-1:1)*(.6+r()*.5),len,w.cur))}
+const e=p[n],td=o.delay+dur*.8,a=angle(p);let t=r(),tip=o.tip||(t<w.pop?'p':(t=r())<.45?'d':t<.6?'l':'c');
+if(tip=='p'){const R=(.17+r()*.16)*w.bloom*(o.branch?.75:1),body=e[1]>-.78&&e[1]<.05&&Math.abs(e[0])<o.lw/2,l=r()<(body?.78:.4)?0:1;out.push(poppy(r,e[0],e[1],R,td,l));if(r()<.1)out.push(poppy(r,e[0]+R*1.1,e[1]+R*.4,R*(.6+r()*.3),td+120,l))}
+else if(tip=='d'||tip=='l')out.push({k:tip,x:e[0],y:e[1],a,len:tip=='d'?.11+r()*.05:.16+r()*.16,delay:td,layer:layers.at(-1),id:++id})}
+
+function add(c){const prev=L.at(-1),first=!prev||prev.c==' ',seed=first?Math.random()*1e9|0:prev.seed,idx=first?0:prev.idx+1,l={c,seed,idx,born:now,els:[],extra:[],tend:[],lx:0,ly:0};L.push(l);key=now;
+if(c==' '){if(prev&&prev.c!=' ')cut(prev);return layout()}
+const wr=rng(seed),w={pop:.24+wr()*.22,leafy:.6+wr()*.8,lean:wr()*.6-.3,bloom:.85+wr()*.45,cur:.8+wr()*.6,br:min(.95,.45+wr()*.35)},r=rng(seed+idx*7919+1),lw=wid(c),up=-Math.PI/2,sg=AR.test(c)?-1:1;
+const go=(x,y,dir,len,delay,tip,curl)=>stem(l.els,r,w,{len,delay,tip,lw},vine(r,x,y,dir,len,w.cur,curl));
+for(let i=0,n=r()<.45?2:1;i<n;i++){const len=.6+r()*.5;go((r()-.5)*.7*lw,-r()*.3,up+w.lean/2+(r()-.5)*.7,len,i?170:40,first&&!i?'p':0)}
+if(r()<.4)go((r()-.5)*lw,-.1-r()*.35,-up+(r()-.5)*.8,.35+r()*.35,160);
+if(!first&&r()<w.br){const x=(r()-.5)*lw*.6,y=-.05-r()*.55,x1=-sg*(lw+wid(prev.c))/2+(r()-.5)*.2,y1=-.05-r()*.55,b=(r()<.5?-1:1)*(.4+r()*.4),end=r()<.45?.7+r()*.2:1,p=[];
+for(let i=0;i<=40;i++){const u=i/40*end,v=1-u,c1=3*v*v*u,c2=3*v*u*u;p.push([v**3*x+c1*x+c2*x1+u**3*x1,v**3*y+c1*(y+b)+c2*(y1+b)+u**3*y1])}
+const t=r();stem(l.els,r,w,{len:hypot(x1-x,b),delay:90,lw,tip:t<.5?'c':t<.75?'l':'p'},p)}
+if(first)go(-sg*.3*lw,-.2-r()*.4,sg>0?Math.PI:0,.45+r()*.3,120,'c',1);
+const tl=.45+r()*.25;l.tend=vine(r,.25*lw,-.3,(r()<.5?Math.PI:0)+(r()-.5)*1.4,tl,w.cur,1);l.w=w;l.r=r;l.lw=lw;layout()}
+function cut(l){l.cut=now;const r=l.r,n=1+(r()*3|0);for(let i=0;i<n;i++){const len=.4+r()*.45;stem(l.extra,r,l.w,{len,delay:now-l.born,lw:l.lw,tip:!i||r()<.5?'p':'d'},vine(r,0,-.35,-.8+(i-1)*.6+(r()-.5)*.3,len,l.w.cur))}}
+function wither(){const l=[...L].reverse().find(l=>!l.dead);if(!l)return;l.dead=now;key=now;const p=L[L.indexOf(l)-1];if(p&&l.c==' '){p.extra=[];p.cut=0;p.back=now}layout();
+setTimeout(()=>{const i=L.indexOf(l);if(i>=0)L.splice(i,1)},still?0:300)}
+
+let T={S:0,x:0,y:0};
+const AR=/[\u0600-\u06FF]/,chunks=t=>t.reduce((o,l)=>{const p=o.at(-1);if(l.c!=' '&&p&&p[0].c!=' ')p.push(l);else o.push([l]);return o},[]);
+// Arabic letters take their width from the joined word, not from the isolated glyph
+function measure(a){g.font=font(100);for(const w of chunks(a)){const ar=AR.test(w.map(l=>l.c).join(''));let t='',prev=0;for(const l of w){l.ar=ar;if(ar){t+=l.c;const m=max(prev,g.measureText(t).width/100);l.w0=m-prev;prev=m}else l.w0=wid(l.c)}}}
+function layout(snap){const a=L.filter(l=>!l.dead),maxW=W*(W<600?.68:.8),S0=H*.28,len=t=>t.reduce((s,l)=>s+l.w0,0),words=[[]];
+measure(a);
+a.forEach(l=>{words.at(-1).push(l);if(l.c==' ')words.push([])});
+const wrap=s=>{const out=[[]];for(const w of words){let line=out.at(-1);if(line.length&&(len(line)+len(w.filter(l=>l.c!=' ')))*s>maxW)out.push(line=[]);line.push(...w)}return out};
+const trim=t=>t.at(-1)?.c==' '?t.slice(0,-1):t;
+let s=min(S0,maxW/(len(a)||1)),lines=[a];
+if(words.filter(w=>w.length).length>1&&s<H*(T.wrapped?.14:.1)){let lo=H*.03,hi=H*.15;for(let i=0;i<22;i++){const m=(lo+hi)/2,q=wrap(m);if(q.every(t=>len(trim(t))*m<=maxW)&&q.length*2.1*m<=H*.82)lo=m;else hi=m}s=lo;lines=wrap(s)}
+T={S:s,x:W/2,y:H/2,wrapped:lines.length>1};
+lines.forEach((t,k)=>{const rtl=!!t[0]?.ar,d=rtl?-1:1;let x=W/2-d*len(trim(t))*s/2;const y=H/2+(k-(lines.length-1)/2)*s*2.1+s*.33;
+for(const c of chunks(t)){const cw=len(c)*s,left=rtl?x-cw:x,cd=c[0].ar?-1:1;let xx=c[0].ar?left+cw:left;for(const l of c){const w=l.w0*s;l.tx=xx+cd*w/2;xx+=cd*w;l.ty=y;l.word=l.ar?'':l.c;l.off=0;if(l.x==null||snap){l.x=l.tx;l.y=l.ty}}
+if(c[0].ar){c[0].word=c.map(l=>l.c).join('');c[0].off=left+cw/2-c[0].tx}x+=d*cw}
+if(t.length){T.x=x+d*s*.07;T.y=y-s*.33}});
+if(!S||snap){S=s;cx=T.x;cy=T.y}}
+
+function path(p,fill,close){g.beginPath();const n=p.length;if(close){g.moveTo((p[n-1][0]+p[0][0])/2,(p[n-1][1]+p[0][1])/2);p.forEach((a,i)=>{const b=p[(i+1)%n];g.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2)});g.fillStyle=fill;g.fill()}else{p.forEach((a,i)=>g[i?'lineTo':'moveTo'](a[0],a[1]));g.strokeStyle=fill;g.lineCap=g.lineJoin='round';g.stroke()}}
+const oval=(x,y,rx,ry,c,rot=0,n=18,f=()=>1)=>path(Array.from({length:n},(_,i)=>{const q=i/n*TAU,k=f(q),a=cos(q)*rx*k,b=sin(q)*ry*k;return[x+a*cos(rot)-b*sin(rot),y+a*sin(rot)+b*cos(rot)]}),c,1);
+const jit=(i,k)=>{const v=sin(i*127.1+(now/120|0)*311.7+k*74.7)*43758.5;return still?0:(v-Math.floor(v))*2-1};
+function flower(e,x,y,R,t,face=[0,0]){const f=hypot(...face),fa=Math.atan2(face[1],face[0]);g.save();g.translate(x,y);g.rotate(fa);g.scale(1-.28*f,1);g.rotate(-fa);g.rotate(e.rot+.22*face[0]+jit(e.id,3)*.035);
+[[-.42,-.24,.56,-.4,0],[.44,-.22,.56,.4,0],[-.38,.24,.5,.3,.12],[.4,.26,.5,-.3,.12]].forEach(([px,py,ry,rot,d],i)=>{const ms=t-i*85,s=spring(ms);if(s<=0)return;g.save();g.translate(face[0]*d*R,face[1]*d*R+.45*R);g.scale(s,s);g.translate(0,-.45*R);g.rotate((px<0?-1:1)*.5*(1-min(1,s)));
+oval(px*R,py*R,.6*R,ry*R,P[2],rot,34,q=>1+.045*sin(5*q+e.a+i)+.03*sin(9*q+e.b)+.012*sin(15*q+2*i));
+const u=clamp((s-.4)*2);if(R>=10&&u)[-.32,.05,.36].forEach((o,j)=>{const a=Math.atan2(py,px)+o,m=(hypot(px,py)+.6*ry)*R,pts=[];for(let k=0;k<=8;k++){const v=.32+.68*u*k/8,b=a+sin(v*3)*.06;pts.push([cos(b)*m*v,sin(b)*m*v])}g.lineWidth=R*.032*[.75,.9,1][2-j]||1;path(pts,P[4])});g.restore()});
+const c=ease((t-335)/520);if(c){const lx=face[0]*.3*R,ly=face[1]*.3*R-.02*R;oval(lx,ly,.24*R*c,.206*R*c,P[6],0,16,q=>1+.05*sin(5*q));if(R>=9)for(let i=0;i<11;i++){const k=clamp(c*14-i),q=i/11*TAU;if(k)oval(lx+cos(q)*.33*R,ly+sin(q)*.3*R,.045*R*k,.045*R*k,P[6],0,6)}oval(face[0]*.36*R,face[1]*.36*R-.02*R,.085*R*c,.075*R*c,P[3],0,8)}g.restore()}
+function leaf(x,y,a,n){const c=cos(a),s=sin(a),at=(u,v)=>{v+=sin(u*Math.PI)*.09*n;return[x+c*u*n-s*v,y+s*u*n+c*v]},side=(d,o)=>Array.from({length:44},(_,i)=>{const u=i/43,q=(u*5.5+o)%1,th=q<.7?q/.7:(1-q)/.3;return at(u,d*.3*n*sin(Math.PI*u**.8)*(.28+.72*th))});
+path([...side(1,0),...side(-1,.09).reverse()],P[3],1);g.lineWidth=max(.7,.022*n);path([at(.05,0),at(.45,0),at(.85,0)],P[1])}
+function pod(x,y,a,n){g.save();g.translate(x,y);g.rotate(a);oval(.55*n,0,.55*n,.44*n,P[3]);oval(1.12*n,0,.1*n,.36*n,P[3]);g.lineWidth=max(.7,.05*n);for(let i=-2;i<3;i++)path([[1.06*n,i*.08*n],[1.24*n,i*.17*n]],P[3]);g.lineWidth=max(.7,.045*n);for(const k of[-1,0,1])path([[.1*n,k*.08*n],[.55*n,k*.28*n],[n,k*.1*n]],P[1]);g.restore()}
+
+function drawLetter(l,layer){const age=still?1e5:now-l.born,shrink=l.dead?1-ease((now-l.dead)/260):1,n=L.indexOf(l),last=!L[n+1]||L[n+1].c==' '||L[n+1].dead;
+const map=([px,py],i)=>{const h=clamp(-py,0,2.5),a=age/1000,sw=age<2500?S*h*exp(-3.2*a)*(n%2?-1:1):0,k=(h*h+h)/2;return[l.x+(px*S+.07*sw*sin(11*a)+l.lx*.1*S*k+jit(i,1)*max(.8,S*.01))*shrink,l.y+(py*S+.035*sw*sin(11*a+1.2)+l.ly*.05*S*k+jit(i,2)*max(.8,S*.01))*shrink]};
+const list=[...l.els,...l.extra];
+if(last&&l.tend.length&&layer){const u=still?1:ease((now-(l.back||l.born)-150)/450),rec=l.cut?min(.85,20/(.6*S))*clamp((now-l.cut)/150):0;list.push({k:'s',p:l.tend,a:0,b:u*(1-rec),layer:1,delay:-1e6,dur:1,w:.015,id:n+9})}
+for(const e of list){if(e.layer!=layer)continue;const t=age-e.delay;if(t<=0)continue;
+if(e.k=='s'){const m=e.p.length-1,end=min(e.b,ease(t/e.dur));if(end<=e.a)continue;const pts=e.p.slice(e.a*m|0,Math.ceil(end*m)+1).map(q=>map(q,e.id));if(pts.length>1){g.lineWidth=S*e.w*shrink;path(pts,P[3])}continue}
+const[x,y]=map([e.x,e.y],e.id);
+if(e.k=='p'){let face=[0,0];if(ptr){const dx=ptr.x-x,dy=ptr.y-y,d=hypot(dx,dy)||1,q=clamp(1-d/300),m=q*q*(3-2*q)*min(1,d/40)/d;face=[dx*m,dy*m]}e.f=e.f||[0,0];e.f[0]+=(face[0]-e.f[0])*.09;e.f[1]+=(face[1]-e.f[1])*.09;e.at=[x,y];e.seen=t;flower(e,x,y,e.R*S*shrink,t,e.f)}
+else{const s=1-exp(-7*t/1000)*cos(15*t/1000);(e.k=='d'?pod:leaf)(x,y,e.a+jit(e.id,3)*.035,e.len*S*s*shrink)}}}
+
+function butterfly(b,dt){const s=max(14,.15*S),free=()=>[...L.filter(l=>!l.dead).flatMap(l=>[...l.els,...l.extra]),...plants].filter(e=>e.at&&e.seen>700&&!flies.some(o=>o.t==e));
+if(b.t&&!(plants.includes(b.t)||L.some(l=>!l.dead&&(l.els.includes(b.t)||l.extra.includes(b.t))))){b.t=null;b.leave=1}
+if(!b.t&&!b.leave){const f=free();if(f.length)b.t=f.sort((p,q)=>hypot(p.at[0]-b.x,p.at[1]-b.y)-hypot(q.at[0]-b.x,q.at[1]-b.y))[0];else if(now-b.born>3500)b.leave=1}
+let tx=b.hx+sin(now/500)*60,ty=b.hy+cos(now/370)*40;if(b.t){tx=b.t.at[0];ty=b.t.at[1]-.55*b.t.R*S}if(b.leave){tx=b.x<W/2?-200:W+200;ty=-200}
+const dx=tx-b.x,dy=ty-b.y,d=hypot(dx,dy),perch=b.t&&d<8;
+if(perch){b.x=tx;b.y=ty;b.vx=b.vy=0}else{const v=min(.34,.06+.0016*d),k=min(1,.06*dt/16);b.vx+=(dx/(d||1)*v-b.vx)*k;b.vy+=(dy/(d||1)*v-b.vy)*k;b.x+=(b.vx+sin(now*.007)*.12)*dt;b.y+=(b.vy+cos(now*.0043)*.1)*dt+sin(now*.013)*.6}
+const open=perch?(sin(now*.0009+b.born)>.75?Math.abs(cos(now*.017)):.25+.15*sin(now*.002)):Math.abs(cos(now*.017));
+g.save();g.translate(b.x,b.y);g.rotate(clamp(b.vx*1.6,-.5,.5));
+for(const m of[-1,1]){g.save();g.scale(m*(.12+.88*open),1);oval(.46*s,.28*s,.36*s,.3*s,P[5],.5);oval(.55*s,-.32*s,.55*s,.36*s,P[5],-.55);if(open>.3){oval(.82*s,-.5*s,.14*s,.1*s,P[2],-.55);g.lineWidth=.7;path([[0,0],[.75*s,-.4*s]],P[1]);path([[0,0],[.7*s,-.2*s]],P[1])}g.restore();g.lineWidth=max(.8,.035*s);path([[0,-.4*s],[m*.14*s,-.72*s],[m*.32*s,-.85*s]],P[3])}
+oval(0,0,.07*s,.46*s,P[3]);g.restore()}
+
+function render(dt,caret){g.setTransform(D,0,0,D,0,0);g.fillStyle=P[1];g.fillRect(0,0,W,H);
+const k=still?1:1-exp(-dt/80);S+=(T.S-S)*k;cx+=(T.x-cx)*k;cy+=(T.y-cy)*k;
+for(const l of L){l.x+=(l.tx-l.x)*k||0;l.y+=(l.ty-l.y)*k||0;let vx=0,vy=0;if(ptr&&!l.dead){const dx=ptr.x-l.x,dy=ptr.y-(l.y-.6*S),d=hypot(dx,dy)||1,q=clamp(1-d/max(260,3.2*S)),m=q*q*(3-2*q)/d;vx=dx*m;vy=dy*m}l.lx+=(vx-l.lx)*.07;l.ly+=(vy-l.ly)*.07}
+L.forEach(l=>drawLetter(l,0));g.font=font(S);g.textAlign='center';g.fillStyle=P[5];L.forEach(l=>{if(!l.dead&&l.word){g.direction=l.ar?'rtl':'ltr';g.fillText(l.word,l.x+l.off*S/T.S,l.y)}});g.direction='ltr';L.forEach(l=>drawLetter(l,1));
+flies=flies.filter(b=>!(b.leave&&(b.x<-60||b.x>W+60||b.y<-60)));flies.forEach(b=>butterfly(b,dt));
+plants=plants.filter(p=>now-p.born<60000);for(const p of plants){const t=still?1e5:now-p.born,u=clamp((now-p.born-57800)/2200);g.globalAlpha=1-u;p.at=[p.x,p.y+u*20];p.seen=t;flower(p,p.x,p.at[1],p.R*S,t);g.globalAlpha=1}
+if(caret&&(still||now-key<500||now%1060<530)){const h=.8*S*(still?1:ease(now/600)),w=max(2,.03*S);g.fillStyle=P[5];g.fillRect(cx-w/2,cy-h/2,w,h)}}
+let prevT=0;function frame(t){const dt=min(64,t-prevT);prevT=now=t;render(dt,1);requestAnimationFrame(frame)}
+
+function resize(){const v=window.visualViewport;if(v&&matchMedia('(pointer:coarse)').matches){app.style.setProperty('--h',v.height+'px');app.style.setProperty('--top',v.offsetTop+'px')}W=app.clientWidth;H=app.clientHeight;D=devicePixelRatio||1;cv.width=W*D;cv.height=H*D;layout(1)}
+function theme(p){P=p;const light=parseInt(p[1].slice(1,3),16)>140,s=document.documentElement.style;s.setProperty('--bg',p[1]);s.setProperty('--fg',p[5]);s.setProperty('--line',light?'#00000038':'#ffffff38');$('meta[name=theme-color]').content=p[1];[...$('#sw').children].forEach((b,i)=>b.style.setProperty('--ring',PAL[i]==p?p[5]:'transparent'));b$()}
+const b$=()=>[...$('#sw').children].forEach((b,i)=>b.style.transform=PAL[i]==P?'scale(1.1)':'');
+PAL.forEach(p=>{const b=document.createElement('button');b.title=b.ariaLabel=p[0];b.style.background=p[1];b.style.setProperty('--dot',p[2]);b.onclick=()=>{theme(p);focus$()};$('#sw').append(b)});
+const coarse=matchMedia('(pointer:coarse)').matches;
+$('#hints').innerHTML=(coarse?['tap to type','space cuts','⌫ withers','return clears']:['type to grow','space cuts','backspace withers','enter clears']).map(t=>`<span>${t}</span>`).join('');
+const Z='\u200B',focus$=()=>inp.focus({preventScroll:true});let old=Z;inp.value=Z;
+const reset=()=>{inp.value=old=Z},clear=()=>{L=[];layout(1)},type=c=>c=='\n'?clear():add(c);
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey){if(e.key.toLowerCase()=='s'){e.preventDefault();save()}return}if(e.altKey||e.isComposing||(e.target.tagName=='BUTTON'&&(e.key==' '||e.key=='Enter')))return;
+if(e.key=='Backspace')wither();else if(e.key=='Enter')clear();else if([...e.key].length==1)add(e.key);else return;e.preventDefault()});
+function mirror(e){if(e.isComposing)return;const a=[...old],b=[...inp.value];let i=0;while(i<a.length&&a[i]==b[i])i++;for(let j=i;j<a.length;j++)wither();b.slice(i).filter(c=>c!=Z).forEach(type);reset()}
+inp.addEventListener('input',mirror);inp.addEventListener('compositionend',mirror);
+const at=e=>{const r=app.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+app.addEventListener('pointermove',e=>ptr=at(e));
+app.addEventListener('pointerup',e=>{if(e.pointerType=='touch')ptr=null;if(e.target==cv)focus$()});
+app.addEventListener('pointercancel',()=>ptr=null);document.documentElement.addEventListener('pointerleave',()=>ptr=null);
+app.addEventListener('pointerdown',e=>{if(e.target!=cv)return;e.preventDefault();focus$();const p=ptr=at(e),t=performance.now();
+if(t-lastTap.t<340&&hypot(p.x-lastTap.x,p.y-lastTap.y)<40){if(t-lastPlant>1800){lastPlant=t;const q=poppy(Math.random,p.x,p.y,.24,0,1);q.born=t;plants.push(q);if(plants.length>14)plants.shift()}}
+else{const left=p.x<W/2;flies.push({x:left?-30:W+30,y:Math.random()*H,vx:0,vy:0,hx:p.x,hy:p.y,born:t});if(flies.length>6)flies.shift()}lastTap={...p,t}});
+let dl=null;window.claude?.use?.('downloads').then(d=>dl=d);
+function save(){render(0,0);cv.toBlob(async b=>{if(dl){try{await dl.save({filename:'almahs-design.png',data:b})}catch(e){}}else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='almahs-design.png';a.click()}})}
+$('#png').onclick=save;
+addEventListener('resize',resize);window.visualViewport?.addEventListener('resize',resize);
+Promise.all([document.fonts.load('600 100px "Playfair Display"'),document.fonts.load('700 100px "Aref Ruqaa"','ع')]).then(()=>{widths={};layout(1)});
+resize();theme(P);requestAnimationFrame(frame);setTimeout(focus$,50);
+</script></body></html>
